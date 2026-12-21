@@ -12,6 +12,9 @@
   - On those routes the token must be signed by UserService, have issuer `casaos` and an unexpired `exp`
     (so refresh tokens are rejected).
   - Callers on loopback still need no token (UserService's event listener connects to `127.0.0.1` directly).
+- Fixed a deadlock: `Unsubscribe` (event and action WebSocket services) locked its mutex once per loop iteration, so
+  when a subscriber that was not first in line disconnected, the whole bus hung (UserService's listener is always first
+  on `local-storage`, so any second WebSocket client leaving could do it).
 - Echo is now 4.16.x. Its `RealIP()` ignores `X-Forwarded-For` unless an extractor is set, so the router sets
   `ExtractIPFromXFFHeader` trusting only loopback. A forged `X-Forwarded-For: 127.0.0.1` from a LAN peer cannot
   reach the loopback exemption (covered by tests).
@@ -29,7 +32,6 @@ Anything else that connects to the bus from another machine (not via loopback) m
 
 - `govulncheck` still reports 3 findings with no upstream fix (`mholt/archiver/v3`, `nwaples/rardecode`), reachable only
   through package init of CasaOS-Common's `utils/file`. The extraction functions are not called by the message bus.
-- Pre-existing: `EventServiceWS.Unsubscribe` takes a process-wide mutex inside a loop and can deadlock when two
-  subscribers share the same event; `service.TestEventTypeService` is flaky (about 1 in 4 runs at the base tag).
-  Not changed here.
+- Pre-existing and left alone: `service.TestEventTypeService` is flaky (about 1 in 4 runs at the base tag; it publishes before
+  the service goroutine has started).
 - With echo < 4.16 `POST /action/{source}/{name}` panicked while binding path params; it now answers 200 as the API describes.

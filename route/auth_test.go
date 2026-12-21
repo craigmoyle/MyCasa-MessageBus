@@ -85,8 +85,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 	services.Start(&ctx)
 	time.Sleep(200 * time.Millisecond) // services start their goroutines asynchronously
 
-	// NOTE: EventServiceWS.Unsubscribe deadlocks on a process-global mutex when two subscribers share an
-	// event and the later one leaves, so tests use at most one subscriber per source.
+	// separate sources keep the subscriptions of the different cases apart
 	for _, src := range []string{testSrc, "Hdr", "Loop1", "Loop2"} {
 		if _, err := services.EventTypeService.RegisterEventType(model.EventType{SourceID: src, Name: testName}); err != nil {
 			t.Fatal(err)
