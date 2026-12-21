@@ -2,10 +2,12 @@ package route
 
 import (
 	"crypto/ecdsa"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/IceWhaleTech/CasaOS-Common/external"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/jwt"
@@ -19,10 +21,30 @@ import (
 	echo_middleware "github.com/labstack/echo/v4/middleware"
 )
 
+// same as echo's default format, but logs ${path} instead of ${uri} so `?token=` never reaches the logs.
+const logFormat = `{"time":"${time_rfc3339_nano}","id":"${id}","remote_ip":"${remote_ip}","host":"${host}",` +
+	`"method":"${method}","path":"${path}","user_agent":"${user_agent}","status":${status},"error":"${error}",` +
+	`"latency":${latency},"latency_human":"${latency_human}","bytes_in":${bytes_in},"bytes_out":${bytes_out}}` + "\n"
+
+// seams for tests
+var (
+	getPublicKey = func() (*ecdsa.PublicKey, error) { return external.GetPublicKey(config.CommonInfo.RuntimePath) }
+	logOutput    io.Writer // nil means stdout
+)
+
 func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler, error) {
 	apiRoute := NewAPIRoute(services)
 
+	apiPath, err := getAPIPath(getSwaggerURL(swagger))
+	if err != nil {
+		return nil, err
+	}
+
 	e := echo.New()
+
+	// the gateway proxies from 127.0.0.1 with a sanitized X-Forwarded-For; only a loopback hop is trusted,
+	// so the loopback exemption below cannot be spoofed with a forged X-Forwarded-For.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader(echo.TrustLinkLocal(false), echo.TrustPrivateNet(false))
 
 	e.Use((echo_middleware.CORSWithConfig(echo_middleware.CORSConfig{
 		AllowOrigins:     []string{"*"},
@@ -35,23 +57,21 @@ func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler
 
 	e.Use(echo_middleware.Gzip())
 
-	e.Use(echo_middleware.Logger())
+	e.Use(echo_middleware.LoggerWithConfig(echo_middleware.LoggerConfig{Format: logFormat, Output: logOutput}))
 
 	e.Use(echo_middleware.JWTWithConfig(echo_middleware.JWTConfig{
 		Skipper: func(c echo.Context) bool {
-			if c.RealIP() == "::1" || c.RealIP() == "127.0.0.1" {
-				return true
-			}
-
-			if c.Request().Method == echo.GET && c.Request().Header.Get(echo.HeaderUpgrade) == "websocket" {
-				return true
-			}
-
-			return false
+			// internal services (e.g. UserService's event listener) connect from loopback without a token
+			return c.RealIP() == "::1" || c.RealIP() == "127.0.0.1"
 		},
 		ParseTokenFunc: func(token string, c echo.Context) (interface{}, error) {
-			valid, claims, err := jwt.Validate(token, func() (*ecdsa.PublicKey, error) { return external.GetPublicKey(config.CommonInfo.RuntimePath) })
+			valid, claims, err := jwt.Validate(token, getPublicKey)
 			if err != nil || !valid {
+				return nil, echo.ErrUnauthorized
+			}
+
+			// WebSocket / Socket.IO only take access tokens: not refresh tokens, not tokens without an expiry.
+			if isStreamRoute(c, apiPath) && (claims.Issuer != "casaos" || claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now())) {
 				return nil, echo.ErrUnauthorized
 			}
 
@@ -61,21 +81,32 @@ func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler
 		},
 		TokenLookupFuncs: []echo_middleware.ValuesExtractor{
 			func(c echo.Context) ([]string, error) {
-				return []string{c.Request().Header.Get(echo.HeaderAuthorization)}, nil
+				token := c.Request().Header.Get(echo.HeaderAuthorization)
+				// browsers cannot set headers on a WebSocket, so only these routes also accept `?token=`
+				if token == "" && isStreamRoute(c, apiPath) {
+					token = c.QueryParam("token")
+				}
+				return []string{token}, nil
 			},
 		},
 	}))
 
 	e.Use(middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{Options: openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}}))
 
-	apiPath, err := getAPIPath(getSwaggerURL(swagger))
-	if err != nil {
-		return nil, err
-	}
-
 	codegen.RegisterHandlersWithBaseURL(e, apiRoute, apiPath)
 
 	return e, nil
+}
+
+// isStreamRoute is true for the WebSocket (event/action) and Socket.IO routes.
+func isStreamRoute(c echo.Context, apiPath string) bool {
+	switch c.Path() {
+	case apiPath + "/event/:source_id", apiPath + "/action/:source_id":
+		return c.Request().Method == echo.GET
+	case apiPath + "/socket.io", apiPath + "/socket.io/":
+		return true
+	}
+	return false
 }
 
 func NewDocRouter(swagger *openapi3.T, docHTML string, docYAML string) (http.Handler, error) {
