@@ -413,3 +413,38 @@ func TestRequestLogDoesNotContainToken(t *testing.T) {
 		t.Fatalf("token leaked into request log: %s", out)
 	}
 }
+
+// TestRESTBehaviour pins request validation/handler behaviour so dependency bumps
+// (kin-openapi, oapi-codegen runtime, echo) cannot silently change API answers.
+func TestRESTBehaviour(t *testing.T) {
+	e := newAuthEnv(t)
+	for _, c := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodGet, "/event_type", "", 200},
+		{http.MethodGet, "/event_type/Foo", "", 200},
+		{http.MethodGet, "/event_type/Foo/Bar", "", 200},
+		{http.MethodGet, "/event_type/Foo/Missing", "", 404},
+		{http.MethodGet, "/action_type", "", 200},
+		{http.MethodPost, "/event_type", `[{"sourceID":"S","name":"N","propertyTypeList":[{"name":"p"}]}]`, 200},
+		{http.MethodPost, "/event_type", `[{"name":"N"}]`, 400}, // required fields missing
+		{http.MethodPost, "/event_type", `{"not":"an array"}`, 400},
+		{http.MethodPost, "/event_type", `not json`, 400},
+		{http.MethodPost, "/event/Foo/Bar", `{"a":"b"}`, 200},
+		{http.MethodPost, "/event/Foo/Bar", `{"a":1}`, 400},
+		{http.MethodPost, "/event/Foo/Bar", `nope`, 400},
+		{http.MethodPost, "/event/Foo/Missing", `{"a":"b"}`, 404},
+		{http.MethodPost, "/action_type", `[{"sourceID":"S","name":"N","propertyTypeList":[]}]`, 200},
+		// echo 4.10.2 panicked (connection reset) binding path params into a map here; fixed in 4.16
+		{http.MethodPost, "/action/S/N", `{"a":"b"}`, 200},
+		{http.MethodGet, "/nope", "", 400},
+		{http.MethodDelete, "/event_type", "", 400},
+	} {
+		got := e.do(t, loopNoXFF, c.method, apiBase+c.path, c.body, "")
+		t.Logf("%s %s %q -> %d", c.method, c.path, c.body, got)
+		if got != c.want {
+			t.Errorf("%s %s %q: got %d want %d", c.method, c.path, c.body, got, c.want)
+		}
+	}
+}
