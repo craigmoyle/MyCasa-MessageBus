@@ -42,8 +42,8 @@ fi
 
 # files + symlinks only (the upstream asset has no directory entries), fixed owner/order/mtime
 (cd dist/stage && find build ! -type d -print0 | LC_ALL=C sort -z |
-  tar --null -T - --no-recursion --owner=0 --group=0 --numeric-owner \
-      --mtime="${DATE}" -cf - | gzip -9n > "../${OUT}")
+  tar --null --no-recursion --owner=0 --group=0 --numeric-owner \
+      --mtime="${DATE}" -cf - -T - | gzip -9n > "../${OUT}")
 
 (cd dist && sha256sum "${OUT}" > "${OUT}.sha256")
 rm -rf dist/stage
