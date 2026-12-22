@@ -1,4 +1,4 @@
-# CasaOS-MessageBus v0.4.18 (security release, based on v0.4.4-3-alpha2)
+# MyCasa-MessageBus v0.4.18 (security release, based on v0.4.4-3-alpha2)
 
 ## What changed
 
@@ -23,7 +23,7 @@
 
 ## Compatibility: install UI and MessageBus together
 
-The CasaOS-UI released with the same set sends the access token on its Socket.IO connection.
+The MyCasa-UI released with the same set sends the access token on its Socket.IO connection.
 **An old UI (v0.4.25 or earlier) with this MessageBus loses live updates** (its Socket.IO connection is refused with 401)
 until the new UI is installed. The reverse (new UI, old MessageBus) works. Install both from the same release.
 Anything else that connects to the bus from another machine (not via loopback) must send a token as well.
