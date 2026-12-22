@@ -44,8 +44,6 @@ var (
 
 	//go:embed build/sysroot/etc/casaos/message-bus.conf.sample
 	_confSample string
-
-	unixSocketPath = "/tmp/message-bus.sock"
 )
 
 func main() {
@@ -74,8 +72,8 @@ func main() {
 	}
 
 	databaseFilePath := filepath.Join(config.CommonInfo.RuntimePath, "message-bus.db")
-	persistDatabaseFilePath := filepath.Join(config.AppInfo.DBPath, "db", "message-bus.db")
-	repository, err := repository.NewDatabaseRepository(databaseFilePath, persistDatabaseFilePath)
+
+	repository, err := repository.NewDatabaseRepository(databaseFilePath)
 	if err != nil {
 		panic(err)
 	}
@@ -88,7 +86,6 @@ func main() {
 	defer cancel()
 
 	services.Start(&ctx)
-	go services.YSKService.Start(true)
 
 	// route
 	swagger, err := codegen.GetSwagger()
@@ -115,14 +112,6 @@ func main() {
 
 	// http listener
 	listener, err := net.Listen("tcp", net.JoinHostPort(localhost, "0"))
-	if err != nil {
-		panic(err)
-	}
-
-	// remove unix socket file. don't need check whether it exists or not
-	os.Remove(unixSocketPath)
-	// socket listener
-	socketListener, err := net.Listen("unix", unixSocketPath)
 	if err != nil {
 		panic(err)
 	}
@@ -175,36 +164,8 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	socketServer := &http.Server{
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	httpServerErrChan := make(chan error, 1)
-	socketServerErrChan := make(chan error, 1)
-
-	go func() {
-		err := server.Serve(listener)
-		httpServerErrChan <- err
-	}()
-
-	go func() {
-		err := socketServer.Serve(socketListener)
-		socketServerErrChan <- err
-	}()
-
-	select {
-	case err := <-httpServerErrChan:
-		if err != nil {
-			logger.Info("MessageBus service is stopped", zap.Error(err))
-			panic(err)
-		}
-	case err := <-socketServerErrChan:
-		if err != nil {
-			logger.Info("MessageBus socket service is stopped", zap.Error(err))
-			panic(err)
-		}
-	}
+	err = server.Serve(listener)
+	logger.Info("MessageBus service is stopped", zap.Error(err))
 }
 
 func writeAddressFile(runtimePath string, filename string, address string) (string, error) {

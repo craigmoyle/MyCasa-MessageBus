@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/http"
 
-	socketio "github.com/CorrectRoadH/go-socket.io"
-	"github.com/CorrectRoadH/go-socket.io/engineio"
-	"github.com/CorrectRoadH/go-socket.io/engineio/transport"
-	"github.com/CorrectRoadH/go-socket.io/engineio/transport/polling"
-	"github.com/CorrectRoadH/go-socket.io/engineio/transport/websocket"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/logger"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/model"
+	socketio "github.com/googollee/go-socket.io"
+	"github.com/googollee/go-socket.io/engineio"
+	"github.com/googollee/go-socket.io/engineio/transport"
+	"github.com/googollee/go-socket.io/engineio/transport/polling"
+	"github.com/googollee/go-socket.io/engineio/transport/websocket"
 	"go.uber.org/zap"
 )
 
@@ -67,7 +67,6 @@ func buildServer() *socketio.Server {
 	})
 
 	server.OnConnect("/", func(s socketio.Conn) error {
-		// TODO add connector info. we need to know who is connecting
 		s.SetContext("")
 		logger.Info("a socketio connection has started", zap.Any("remote_addr", s.RemoteAddr()))
 
@@ -78,13 +77,10 @@ func buildServer() *socketio.Server {
 	})
 
 	server.OnError("/", func(s socketio.Conn, e error) {
-		// TODO add connector info. we need to know who is disconnecting
 		logger.Error("error in socketio connnection", zap.Any("error", e))
 	})
 
 	server.OnDisconnect("/", func(s socketio.Conn, reason string) {
-		server.Remove(s.ID())
-		// TODO add connector info. we need to know who is disconnecting
 		logger.Info("a socketio connection is disconnected", zap.Any("reason", reason))
 	})
 
