@@ -35,6 +35,6 @@ jobs:
       - name: Publish to the GitHub release
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --notes "Security release of CasaOS-MessageBus: see release/NOTES.md" --verify-tag
+            gh release create "$TAG" --title "$TAG" --notes "Security release of MyCasa-MessageBus: see release/NOTES.md" --verify-tag
           fi
           gh release upload "$TAG" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
