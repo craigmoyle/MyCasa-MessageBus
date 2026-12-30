@@ -1,3 +1,7 @@
+# MyCasa-MessageBus v0.4.19
+
+Dependency update: gorilla/websocket 1.5.3 (GHSA-w67g-5rqw-f597). Unused upstream files removed. No behaviour change intended.
+
 # MyCasa-MessageBus v0.4.18 (security release, based on v0.4.4-3-alpha2)
 
 ## What changed
