@@ -4,6 +4,10 @@ Dependency update: gorilla/websocket 1.5.3 (GHSA-w67g-5rqw-f597). Unused upstrea
 
 # MyCasa-MessageBus v0.4.18 (security release, based on v0.4.4-3-alpha2)
 
+## v0.4.20
+
+Redundant code removed: nothing you used changes.
+
 ## What changed
 
 - **WebSocket / Socket.IO now need an access token from non-loopback callers.** The released build skipped JWT

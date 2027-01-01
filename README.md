@@ -6,7 +6,7 @@ The message bus accepts events and actions from the CasaOS services and delivers
 
 ## Version
 
-v0.4.19, based on upstream tag `v0.4.4-3-alpha2` (reports 0.4.4 upstream; this build reports 0.4.18). Release: [v0.4.19](https://github.com/craigmoyle/MyCasa-MessageBus/releases/tag/v0.4.19); asset `linux-amd64-casaos-message-bus-v0.4.19.tar.gz` (with a `.sha256` file next to it).
+v0.4.20, based on upstream tag `v0.4.4-3-alpha2` (reports 0.4.4 upstream; this build reports 0.4.18). Release: [v0.4.20](https://github.com/craigmoyle/MyCasa-MessageBus/releases/tag/v0.4.20); asset `linux-amd64-casaos-message-bus-v0.4.20.tar.gz` (with a `.sha256` file next to it).
 
 ## What MyCasa changed
 
