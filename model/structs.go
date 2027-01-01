@@ -1,8 +1,6 @@
 package model
 
 const (
-	EventTypeList    = "EventTypeList"
-	ActionTypeList   = "ActionTypeList"
 	PropertyTypeList = "PropertyTypeList"
 )
 
