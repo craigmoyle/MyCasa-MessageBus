@@ -98,6 +98,9 @@ func (s *EventServiceWS) Subscribe(sourceID string, names []string) (chan model.
 }
 
 func (s *EventServiceWS) Unsubscribe(sourceID string, name string, c chan model.Event) error {
+	mutex.Lock()
+	defer mutex.Unlock()
+
 	if s.subscriberChannels == nil {
 		return ErrSubscriberChannelsNotFound
 	}
@@ -109,9 +112,6 @@ func (s *EventServiceWS) Unsubscribe(sourceID string, name string, c chan model.
 	if s.subscriberChannels[sourceID][name] == nil {
 		return ErrEventNameNotFound
 	}
-
-	mutex.Lock()
-	defer mutex.Unlock()
 
 	for i, subscriber := range s.subscriberChannels[sourceID][name] {
 		if subscriber == c {
@@ -129,18 +129,26 @@ func (s *EventServiceWS) Unsubscribe(sourceID string, name string, c chan model.
 }
 
 func (s *EventServiceWS) Start(ctx *context.Context) {
-	func() {
+	s.init(ctx)
+	s.run()
+}
+
+// init must return before anything publishes or subscribes.
+func (s *EventServiceWS) init(ctx *context.Context) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	s.ctx = ctx
+	s.inboundChannel = make(chan model.Event)
+	s.subscriberChannels = make(map[string]map[string][]chan model.Event)
+	s.stop = make(chan struct{})
+}
+
+func (s *EventServiceWS) run() {
+	defer func() {
 		mutex.Lock()
 		defer mutex.Unlock()
 
-		s.ctx = ctx
-
-		s.inboundChannel = make(chan model.Event)
-		s.subscriberChannels = make(map[string]map[string][]chan model.Event)
-		s.stop = make(chan struct{})
-	}()
-
-	defer func() {
 		if s.subscriberChannels != nil {
 			for sourceID, source := range s.subscriberChannels {
 				for eventName, subscribers := range source {
@@ -182,50 +190,43 @@ func (s *EventServiceWS) Start(ctx *context.Context) {
 				return
 			}
 
-			if s.subscriberChannels == nil {
-				continue
-			}
-
-			if s.subscriberChannels[event.SourceID] == nil {
-				continue
-			}
-
-			if s.subscriberChannels[event.SourceID][event.Name] == nil {
-				continue
-			}
-
-			for _, c := range s.subscriberChannels[event.SourceID][event.Name] {
-				select {
-				case c <- event:
-				case <-(*s.ctx).Done():
-					return
-				default: // drop event if no one is listening
-					continue
-				}
-			}
+			s.deliver(event)
 
 		case <-ticker.C:
-			if s.subscriberChannels == nil {
-				continue
-			}
+			s.heartbeat()
+		}
+	}
+}
 
-			heartbeat := model.Event{
-				SourceID:  common.MessageBusSourceID,
-				Name:      common.MessageBusHeartbeatName,
-				Timestamp: time.Now().Unix(),
-			}
+// deliver and heartbeat send without blocking, so holding the mutex is safe.
+func (s *EventServiceWS) deliver(event model.Event) {
+	mutex.Lock()
+	defer mutex.Unlock()
 
-			for _, source := range s.subscriberChannels {
-				for _, subscribers := range source {
-					for _, subscriber := range subscribers {
-						select {
-						case subscriber <- heartbeat:
-						case <-(*s.ctx).Done():
-							return
-						default: // drop event if no one is listening
-							continue
-						}
-					}
+	for _, c := range s.subscriberChannels[event.SourceID][event.Name] {
+		select {
+		case c <- event:
+		default: // drop event if no one is listening
+		}
+	}
+}
+
+func (s *EventServiceWS) heartbeat() {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	heartbeat := model.Event{
+		SourceID:  common.MessageBusSourceID,
+		Name:      common.MessageBusHeartbeatName,
+		Timestamp: time.Now().Unix(),
+	}
+
+	for _, source := range s.subscriberChannels {
+		for _, subscribers := range source {
+			for _, subscriber := range subscribers {
+				select {
+				case subscriber <- heartbeat:
+				default: // drop event if no one is listening
 				}
 			}
 		}

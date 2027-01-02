@@ -1,4 +1,4 @@
-//go:generate bash -c "mkdir -p codegen && go run github.com/deepmap/oapi-codegen/cmd/oapi-codegen@v1.12.4 -generate types,server,spec -package codegen api/message_bus/openapi.yaml > codegen/message_bus_api.go"
+//go:generate bash -c "mkdir -p codegen && go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 -generate types,server,spec -package codegen api/message_bus/openapi.yaml > codegen/message_bus_api.go"
 
 package main
 
@@ -17,7 +17,6 @@ import (
 
 	"github.com/IceWhaleTech/CasaOS-Common/external"
 	"github.com/IceWhaleTech/CasaOS-Common/model"
-	"github.com/IceWhaleTech/CasaOS-Common/utils/file"
 	util_http "github.com/IceWhaleTech/CasaOS-Common/utils/http"
 	"github.com/IceWhaleTech/CasaOS-Common/utils/logger"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/codegen"
@@ -67,7 +66,7 @@ func main() {
 	logger.LogInit(config.AppInfo.LogPath, config.AppInfo.LogSaveName, config.AppInfo.LogFileExt)
 
 	// repository
-	if err := file.IsNotExistMkDir(config.CommonInfo.RuntimePath); err != nil {
+	if err := os.MkdirAll(config.CommonInfo.RuntimePath, 0o755); err != nil {
 		panic(err)
 	}
 

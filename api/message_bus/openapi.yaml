@@ -30,10 +30,6 @@ tags:
     description: |-
       Endpoint paths for subscribing to events and actions via WebSocket
 
-  - name: SocketIO Endpoints
-    description: |-
-      Endpoint paths for subscribing to events and actions via SocketIO
-
   - name: EventType
     description: |-
       <SchemaDefinition schemaRef="#/components/schemas/EventType" />
@@ -65,7 +61,6 @@ x-tagGroups:
   - name: Endpoints
     tags:
       - WebSocket Endpoints
-      - SocketIO Endpoints
 
   - name: Schemas
     tags:
@@ -283,60 +278,21 @@ paths:
           description: |
             The connection will be upgraded to a WebSocket connection and the client will receive actions as they are triggered.
 
-  /socket.io:
+  /stream:
     get:
-      summary: Subscribe to events and actions (SocketIO)
+      summary: Subscribe to all events and actions (WebSocket)
       description: |
-        Subscribe to events and actions via SocketIO.
+        Receive every event and action from all sources, one JSON text message each, with the fields
+        `SourceID`, `Name`, `Properties` and `Timestamp` (Unix seconds); events also have `uuid`.
 
-        - SocketIO `room` should be either `event` or `action`
-
-      operationId: subscribeSIO
+        The server pings every 30 seconds. A client that cannot keep up misses messages.
+      operationId: subscribeStreamWS
       tags:
-        - SocketIO Endpoints
+        - WebSocket Endpoints
       responses:
         "101":
           description: |
-            The connection will be upgraded to a SocketIO connection and the client will receive events as they are published.
-        "200":
-          description: |
-            Polling initialized for SocketIO
-
-    post:
-      summary: Poll events and actions (SocketIO)
-      description: |
-        Poll events and actions by via SocketIO.
-      operationId: pollSIO
-      tags:
-        - SocketIO Endpoints
-      responses:
-        "200":
-          description: |
-            Polling continued from SocketIO
-
-  /socket.io/:
-    get:
-      summary: Subscribe to events and actions (SocketIO)
-      description: |
-        > Same as `/socket.io` except it comes with a trailing slash `/` - a workaround to maximize compatibility
-      operationId: subscribeSIO2
-      responses:
-        "101":
-          description: |
-            The connection will be upgraded to a SocketIO connection and the client will receive events as they are published.
-        "200":
-          description: |
-            Polling initialized for SocketIO
-
-    post:
-      summary: Poll events and actions (SocketIO)
-      description: |
-        > Same as `/socket.io` except it comes with a trailing slash `/` - a workaround to maximize compatibility
-      operationId: pollSIO2
-      responses:
-        "200":
-          description: |
-            Polling continued from SocketIO
+            The connection will be upgraded to a WebSocket connection and the client will receive events and actions as they are published.
 
 components:
   securitySchemes:
