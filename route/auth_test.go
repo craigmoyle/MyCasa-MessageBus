@@ -311,7 +311,6 @@ func TestWebSocketLoopbackExempt(t *testing.T) {
 func TestRESTAuth(t *testing.T) {
 	e := newAuthEnv(t)
 	good := e.token(t, "casaos", time.Hour)
-	refresh := e.token(t, "refresh", time.Hour)
 	pub := apiBase + "/event/" + testSrc + "/" + testName
 
 	for _, p := range []peer{lanDirect, lanViaGW, lanSpoof} {
@@ -341,14 +340,21 @@ func TestRESTAuth(t *testing.T) {
 			if resp.StatusCode != http.StatusUnauthorized {
 				t.Fatalf("REST GET with Upgrade header: %d want 401", resp.StatusCode)
 			}
-			// header tokens keep working exactly as before (refresh tokens included: unchanged behaviour)
+			// only access tokens count: a refresh (or any other issuer) token is not one
+			for _, iss := range []string{"refresh", "evil"} {
+				if st := e.do(t, p, http.MethodGet, apiBase+"/event_type", "", e.token(t, iss, time.Hour)); st != http.StatusUnauthorized {
+					t.Fatalf("%s token GET: %d want 401", iss, st)
+				}
+				if st := e.do(t, p, http.MethodPost, pub, `{"a":"b"}`, e.token(t, iss, time.Hour)); st != http.StatusUnauthorized {
+					t.Fatalf("%s token publish: %d want 401", iss, st)
+				}
+			}
 			if st := e.do(t, p, http.MethodGet, apiBase+"/event_type", "", good); st != http.StatusOK {
 				t.Fatalf("authorized GET: %d", st)
 			}
 			if st := e.do(t, p, http.MethodPost, pub, `{"a":"b"}`, good); st != http.StatusOK {
 				t.Fatalf("authorized publish: %d", st)
 			}
-			_ = refresh
 		})
 	}
 
