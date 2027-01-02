@@ -1,6 +1,7 @@
 package route
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/ioutil"
 	"net"
@@ -112,7 +113,7 @@ func (r *APIRoute) PublishEvent(ctx echo.Context, sourceID codegen.SourceID, nam
 		Uuid:       &uuidStr,
 	})
 
-	go r.services.SocketIOService.Publish(event)
+	r.services.StreamService.Publish(event)
 	go r.services.EventServiceWS.Publish(event)
 
 	return ctx.JSON(http.StatusOK, out.EventAdapter(event))

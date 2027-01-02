@@ -14,7 +14,7 @@ type Services struct {
 	ActionTypeService *ActionTypeService
 	ActionServiceWS   *ActionServiceWS
 
-	SocketIOService *SocketIOService
+	StreamService *StreamService
 }
 
 var (
@@ -24,10 +24,12 @@ var (
 )
 
 func (s *Services) Start(ctx *context.Context) {
-	go s.EventServiceWS.Start(ctx)
-	go s.ActionServiceWS.Start(ctx)
+	s.EventServiceWS.init(ctx)
+	go s.EventServiceWS.run()
+	s.ActionServiceWS.init(ctx)
+	go s.ActionServiceWS.run()
 
-	go s.SocketIOService.Start(ctx)
+	context.AfterFunc(*ctx, s.StreamService.Close)
 }
 
 func NewServices(repository *repository.Repository) Services {
@@ -37,7 +39,7 @@ func NewServices(repository *repository.Repository) Services {
 	return Services{
 		EventTypeService: eventTypeService,
 		EventServiceWS:   NewEventServiceWS(eventTypeService),
-		SocketIOService:  NewSocketIOService(),
+		StreamService:    NewStreamService(),
 
 		ActionTypeService: actionTypeService,
 		ActionServiceWS:   NewActionServiceWS(actionTypeService),

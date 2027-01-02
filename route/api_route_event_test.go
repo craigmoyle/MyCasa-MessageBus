@@ -3,6 +3,7 @@ package route
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,19 +11,13 @@ import (
 	"github.com/IceWhaleTech/CasaOS-MessageBus/model"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/repository"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/service"
-	jsoniter "github.com/json-iterator/go"
 	"github.com/labstack/echo/v4"
 	"go.uber.org/goleak"
 	"gotest.tools/assert"
 )
 
-var json2 = jsoniter.ConfigCompatibleWithStandardLibrary
-
 func TestEventRoute(t *testing.T) {
-	defer goleak.VerifyNone(
-		t,
-		goleak.IgnoreTopFunction("github.com/googollee/go-socket.io/engineio.(*Server).Accept"), // there is a goroutine leak in go-socket.io
-	)
+	defer goleak.VerifyNone(t)
 
 	sourceID := "Foo"
 	name := "Bar"
@@ -33,7 +28,7 @@ func TestEventRoute(t *testing.T) {
 		PropertyTypeList: []model.PropertyType{{Name: "Property1"}, {Name: "Property2"}},
 	}}
 
-	eventTypesJSON, err := json2.Marshal(expectedEventTypes)
+	eventTypesJSON, err := json.Marshal(expectedEventTypes)
 	assert.NilError(t, err)
 
 	repository, err := repository.NewDatabaseRepositoryInMemory()
@@ -68,7 +63,7 @@ func TestEventRoute(t *testing.T) {
 	assert.Equal(t, rec.Code, http.StatusOK)
 
 	var actualEventTypes []model.EventType
-	err = json2.UnmarshalFromString(rec.Body.String(), &actualEventTypes)
+	err = json.Unmarshal(rec.Body.Bytes(), &actualEventTypes)
 	assert.NilError(t, err)
 	assert.DeepEqual(t, actualEventTypes, expectedEventTypes)
 
@@ -81,7 +76,7 @@ func TestEventRoute(t *testing.T) {
 	assert.Equal(t, rec.Code, http.StatusOK)
 
 	var actualEventType model.EventType
-	err = json2.UnmarshalFromString(rec.Body.String(), &actualEventType)
+	err = json.Unmarshal(rec.Body.Bytes(), &actualEventType)
 	assert.NilError(t, err)
 	assert.DeepEqual(t, actualEventType, expectedEventTypes[0])
 

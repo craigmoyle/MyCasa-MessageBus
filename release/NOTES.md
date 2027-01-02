@@ -1,3 +1,9 @@
+# Unreleased
+
+- **Breaking: Socket.IO is removed.** `/v2/message_bus/socket.io` is gone. Use the WebSocket `GET /v2/message_bus/stream`: every event and action, one JSON text message each, with the same fields Socket.IO sent (`SourceID`, `Name`, `Properties`, `Timestamp`, `uuid`). Same auth as the other WebSocket routes. Install only with a UI that uses the stream.
+- oapi-codegen v2, encoding/json instead of json-iterator, no more mholt/archiver.
+- Fixed data races in the event and action WebSocket services.
+
 # MyCasa-MessageBus v0.4.19
 
 Dependency update: gorilla/websocket 1.5.3 (GHSA-w67g-5rqw-f597). Unused upstream files removed. No behaviour change intended.

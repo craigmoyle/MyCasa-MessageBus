@@ -4,7 +4,7 @@
 #   docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src golang:1 release/build.sh
 #
 # Output goes to dist/. Needs Go 1.26.x (GOTOOLCHAIN is pinned below), GNU tar and network access
-# for `go generate` (oapi-codegen v1.12.4) and the module downloads.
+# for `go generate` (oapi-codegen v2.9.0) and the module downloads.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

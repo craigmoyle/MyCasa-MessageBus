@@ -2,7 +2,7 @@
 
 This is the MyCasa fork of IceWhale's [CasaOS-MessageBus](https://github.com/IceWhaleTech/CasaOS-MessageBus). [MyCasa](https://github.com/craigmoyle/MyCasa) is a maintained fork of CasaOS, which is end-of-life upstream. It is not affiliated with or endorsed by IceWhale.
 
-The message bus accepts events and actions from the CasaOS services and delivers them to subscribers over HTTP, WebSocket and Socket.IO. The UI uses it for live updates, and UserService listens on it. The API is described in [openapi.yaml](api/message_bus/openapi.yaml).
+The message bus accepts events and actions from the CasaOS services and delivers them to subscribers over HTTP and WebSocket. UserService listens on it. `GET /v2/message_bus/stream` is a WebSocket that carries every event and action, one JSON text message each; it replaces Socket.IO, so a client that still uses `/socket.io` gets no live updates. The API is described in [openapi.yaml](api/message_bus/openapi.yaml).
 
 ## Version
 
@@ -10,7 +10,7 @@ v0.4.21, based on upstream tag `v0.4.4-3-alpha2` (reports 0.4.4 upstream; this b
 
 ## What MyCasa changed
 
-- **WebSocket and Socket.IO need an access token from non-loopback callers.** The upstream build let any LAN client open `/v2/message_bus/event/{id}` without a token and read every event. Loopback callers need none. **An old UI (v0.4.25 or earlier) loses live updates with this version**; install the matching UI (`update.sh` does).
+- **WebSocket routes need an access token from non-loopback callers.** The upstream build let any LAN client open `/v2/message_bus/event/{id}` without a token and read every event. Loopback callers need none. **An old UI (v0.4.25 or earlier) loses live updates with this version**; install the matching UI (`update.sh` does).
 - Fixed a deadlock in `Unsubscribe`.
 - Echo 4.16.x with an `IPExtractor` that trusts only loopback, so a forged `X-Forwarded-For` cannot reach the loopback exemption. Covered by tests.
 - The request log records the path, not the URI, so `?token=` never reaches the logs.

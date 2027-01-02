@@ -1,6 +1,7 @@
 package route
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"time"
@@ -100,7 +101,7 @@ func (r *APIRoute) TriggerAction(c echo.Context, sourceID codegen.SourceID, name
 		Timestamp:  utils.Ptr(time.Now()),
 	})
 
-	go r.services.SocketIOService.Publish(action)
+	r.services.StreamService.Publish(action)
 	go r.services.ActionServiceWS.Trigger(action)
 
 	return c.JSON(http.StatusOK, out.ActionAdapter(action))

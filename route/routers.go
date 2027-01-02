@@ -14,12 +14,12 @@ import (
 	"github.com/IceWhaleTech/CasaOS-MessageBus/codegen"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/config"
 	"github.com/IceWhaleTech/CasaOS-MessageBus/service"
-	"github.com/deepmap/oapi-codegen/pkg/middleware"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	echojwt "github.com/labstack/echo-jwt/v4"
 	"github.com/labstack/echo/v4"
 	echo_middleware "github.com/labstack/echo/v4/middleware"
+	middleware "github.com/oapi-codegen/echo-middleware"
 )
 
 // same as echo's default format, but logs ${path} instead of ${uri} so `?token=` never reaches the logs.
@@ -72,7 +72,7 @@ func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler
 				return nil, echo.ErrUnauthorized
 			}
 
-			// WebSocket / Socket.IO also refuse tokens without an expiry.
+			// WebSocket routes also refuse tokens without an expiry.
 			if isStreamRoute(c, apiPath) && (claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now())) {
 				return nil, echo.ErrUnauthorized
 			}
@@ -93,20 +93,32 @@ func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler
 		},
 	}))
 
-	e.Use(middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{Options: openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}}))
+	e.Use(middleware.OapiRequestValidatorWithOptions(swagger, &middleware.Options{
+		Options:               openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc},
+		DiscardValidatedValue: true, // handlers read the body exactly as sent
+		SilenceServersWarning: true, // the server URL is a relative path, so no Host validation
+		// unknown paths and methods answer 400, as they always have
+		ErrorHandler: func(_ echo.Context, err *echo.HTTPError) error {
+			switch err.Code {
+			case http.StatusNotFound:
+				err.Code = http.StatusBadRequest
+			case http.StatusMethodNotAllowed:
+				return echo.NewHTTPError(http.StatusBadRequest, "method not allowed")
+			}
+			return err
+		},
+	}))
 
 	codegen.RegisterHandlersWithBaseURL(e, apiRoute, apiPath)
 
 	return e, nil
 }
 
-// isStreamRoute is true for the WebSocket (event/action) and Socket.IO routes.
+// isStreamRoute is true for the WebSocket (event/action/stream) routes.
 func isStreamRoute(c echo.Context, apiPath string) bool {
 	switch c.Path() {
-	case apiPath + "/event/:source_id", apiPath + "/action/:source_id":
+	case apiPath + "/event/:source_id", apiPath + "/action/:source_id", apiPath + "/stream":
 		return c.Request().Method == echo.GET
-	case apiPath + "/socket.io", apiPath + "/socket.io/":
-		return true
 	}
 	return false
 }

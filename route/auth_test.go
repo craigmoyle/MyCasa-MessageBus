@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -23,6 +25,7 @@ import (
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
 	golangjwt "github.com/golang-jwt/jwt/v4"
+	"go.uber.org/goleak"
 )
 
 const (
@@ -30,6 +33,9 @@ const (
 	testSrc  = "Foo"
 	testName = "Bar"
 )
+
+// once: services of earlier tests may still be logging
+var initLog = sync.OnceFunc(logger.LogInitConsoleOnly)
 
 type syncBuffer struct {
 	mu sync.Mutex
@@ -60,7 +66,7 @@ type authEnv struct {
 func newAuthEnv(t *testing.T) *authEnv {
 	t.Helper()
 
-	logger.LogInitConsoleOnly()
+	initLog()
 
 	priv, pub, err := jwt.GenerateKeyPair()
 	if err != nil {
@@ -83,7 +89,6 @@ func newAuthEnv(t *testing.T) *authEnv {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	services.Start(&ctx)
-	time.Sleep(200 * time.Millisecond) // services start their goroutines asynchronously
 
 	// separate sources keep the subscriptions of the different cases apart
 	for _, src := range []string{testSrc, "Hdr", "Loop1", "Loop2"} {
@@ -368,39 +373,128 @@ func TestRESTAuth(t *testing.T) {
 	}
 }
 
-func TestSocketIOAuth(t *testing.T) {
+func TestStreamAuth(t *testing.T) {
 	e := newAuthEnv(t)
+	path := apiBase + "/stream"
 	good := e.token(t, "casaos", time.Hour)
-	poll := apiBase + "/socket.io/?EIO=3&transport=polling"
 
 	for _, p := range []peer{lanDirect, lanViaGW, lanSpoof} {
 		t.Run(p.name, func(t *testing.T) {
-			if st := e.do(t, p, http.MethodGet, poll, "", ""); st != http.StatusUnauthorized {
-				t.Fatalf("tokenless polling handshake: %d want 401", st)
+			for name, bad := range map[string]string{
+				"none":    "",
+				"refresh": e.token(t, "refresh", time.Hour),
+				"expired": e.token(t, "casaos", -time.Hour),
+				"no-exp":  e.noExpToken(t),
+				"garbage": "not.a.jwt",
+			} {
+				if _, st, _ := e.dialWS(p, path, bad); st != http.StatusUnauthorized {
+					t.Fatalf("%s token via header: got %d want 401", name, st)
+				}
+				if _, st, _ := e.dialWS(p, path+"?token="+url.QueryEscape(bad), ""); st != http.StatusUnauthorized {
+					t.Fatalf("%s token via query: got %d want 401", name, st)
+				}
 			}
-			if st := e.do(t, p, http.MethodGet, poll+"&token="+e.token(t, "refresh", time.Hour), "", ""); st != http.StatusUnauthorized {
-				t.Fatalf("refresh token polling: %d want 401", st)
+			for _, c := range [][2]string{{path, good}, {path + "?token=" + url.QueryEscape(good), ""}} {
+				conn, st, err := e.dialWS(p, c[0], c[1])
+				if st != http.StatusSwitchingProtocols {
+					t.Fatalf("valid token: got %d (%v) want 101", st, err)
+				}
+				conn.Close()
 			}
-			if st := e.do(t, p, http.MethodGet, poll+"&token="+good, "", ""); st != http.StatusOK {
-				t.Fatalf("polling with ?token=: %d want 200", st)
-			}
-			if st := e.do(t, p, http.MethodGet, poll, "", good); st != http.StatusOK {
-				t.Fatalf("polling with header: %d want 200", st)
-			}
-			// websocket transport, no trailing slash
-			if _, st, _ := e.dialWS(p, apiBase+"/socket.io?EIO=3&transport=websocket", ""); st != http.StatusUnauthorized {
-				t.Fatalf("tokenless socket.io websocket: %d want 401", st)
-			}
-			conn, st, err := e.dialWS(p, apiBase+"/socket.io?EIO=3&transport=websocket&token="+good, "")
-			if st != http.StatusSwitchingProtocols {
-				t.Fatalf("socket.io websocket with token: %d (%v)", st, err)
-			}
-			conn.Close()
 		})
 	}
 
-	if st := e.do(t, loopNoXFF, http.MethodGet, poll, "", ""); st != http.StatusOK {
-		t.Fatalf("loopback polling: %d want 200", st)
+	for _, p := range []peer{loopNoXFF, loopXFFLoc} {
+		conn, st, err := e.dialWS(p, path, "")
+		if st != http.StatusSwitchingProtocols {
+			t.Fatalf("%s: internal tokenless upgrade got %d (%v) want 101", p.name, st, err)
+		}
+		conn.Close()
+	}
+}
+
+func TestStreamDeliversEveryEventAndAction(t *testing.T) {
+	e := newAuthEnv(t)
+	var conns []net.Conn
+	for i := 0; i < 2; i++ {
+		conn, st, err := e.dialWS(loopNoXFF, apiBase+"/stream", "")
+		if st != http.StatusSwitchingProtocols {
+			t.Fatalf("got %d (%v)", st, err)
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		conns = append(conns, conn)
+	}
+
+	// subscribed before the 101 is read by the client, so nothing has to be retried
+	time.Sleep(50 * time.Millisecond)
+	e.do(t, loopNoXFF, http.MethodPost, apiBase+"/event/"+testSrc+"/"+testName, `{"k":"v"}`, "")
+	e.do(t, loopNoXFF, http.MethodPost, apiBase+"/action_type", `[{"sourceID":"S","name":"Act","propertyTypeList":[]}]`, "")
+	e.do(t, loopNoXFF, http.MethodPost, apiBase+"/action/S/Act", `{"a":"b"}`, "")
+
+	for _, conn := range conns {
+		var event model.Event
+		var action model.Action
+		for _, v := range []any{&event, &action} {
+			msg, op, err := wsutil.ReadServerData(conn)
+			if err != nil || op != ws.OpText {
+				t.Fatalf("read: op %v err %v", op, err)
+			}
+			if err := json.Unmarshal(msg, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if event.SourceID != testSrc || event.Name != testName || event.Properties["k"] != "v" || event.UUID == "" {
+			t.Fatalf("event: %+v", event)
+		}
+		if action.SourceID != "S" || action.Name != "Act" || action.Properties["a"] != "b" {
+			t.Fatalf("action: %+v", action)
+		}
+	}
+}
+
+func TestStreamPingAndCleanup(t *testing.T) {
+	prev := streamPingInterval
+	streamPingInterval = 100 * time.Millisecond
+	t.Cleanup(func() { streamPingInterval = prev })
+
+	e := newAuthEnv(t)
+	before := goleak.IgnoreCurrent()
+
+	// one client closes properly, one vanishes without a close frame, one goes silent (never pongs)
+	var conns []net.Conn
+	for i := 0; i < 3; i++ {
+		conn, st, err := e.dialWS(loopNoXFF, apiBase+"/stream", "")
+		if st != http.StatusSwitchingProtocols {
+			t.Fatalf("got %d (%v)", st, err)
+		}
+		defer conn.Close()
+		conns = append(conns, conn)
+	}
+
+	_ = conns[2].SetReadDeadline(time.Now().Add(5 * time.Second))
+	frame, err := ws.ReadFrame(conns[2])
+	if err != nil || frame.Header.OpCode != ws.OpPing {
+		t.Fatalf("expected ping, got %v %v", frame.Header.OpCode, err)
+	}
+
+	if err := wsutil.WriteClientMessage(conns[0], ws.OpClose, ws.NewCloseFrameBody(ws.StatusNormalClosure, "")); err != nil {
+		t.Fatal(err)
+	}
+	conns[1].Close()
+
+	// the silent client is dropped: pings, then EOF
+	for {
+		if _, err := ws.ReadFrame(conns[2]); err != nil {
+			if !errors.Is(err, io.EOF) {
+				t.Fatalf("silent client not disconnected: %v", err)
+			}
+			break
+		}
+	}
+
+	if err := goleak.Find(before); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -408,7 +502,7 @@ func TestRequestLogDoesNotContainToken(t *testing.T) {
 	e := newAuthEnv(t)
 	secret := "SECRET-TOKEN-VALUE"
 	e.do(t, lanViaGW, http.MethodGet, apiBase+"/event/"+testSrc+"?token="+secret, "", "")
-	e.do(t, lanViaGW, http.MethodGet, apiBase+"/socket.io/?EIO=3&transport=polling&token="+secret, "", "")
+	e.do(t, lanViaGW, http.MethodGet, apiBase+"/stream?token="+secret, "", "")
 	time.Sleep(100 * time.Millisecond)
 	out := e.logs.String()
 	if !strings.Contains(out, "/event/"+testSrc) {
