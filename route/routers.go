@@ -67,12 +67,13 @@ func NewAPIRouter(swagger *openapi3.T, services *service.Services) (http.Handler
 		},
 		ParseTokenFunc: func(c echo.Context, token string) (interface{}, error) {
 			valid, claims, err := jwt.Validate(token, getPublicKey)
-			if err != nil || !valid {
+			// only access tokens: a refresh token is signed with the same key, only the issuer differs
+			if err != nil || !valid || claims.Issuer != "casaos" {
 				return nil, echo.ErrUnauthorized
 			}
 
-			// WebSocket / Socket.IO only take access tokens: not refresh tokens, not tokens without an expiry.
-			if isStreamRoute(c, apiPath) && (claims.Issuer != "casaos" || claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now())) {
+			// WebSocket / Socket.IO also refuse tokens without an expiry.
+			if isStreamRoute(c, apiPath) && (claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now())) {
 				return nil, echo.ErrUnauthorized
 			}
 
